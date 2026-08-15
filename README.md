@@ -17,22 +17,25 @@ Originally built as a 4th-semester AI course project by a team of four.
 ## Screenshots
 
 **Landing page:**
-![Main Page](screenshots/main-page.png)
+![Main Page](./screenshots/Main%20Page.png)
 
 **AI Health Assistant** — Gemini-powered chat for diabetes, diet, and lifestyle questions:
-![AI Health Assistant](screenshots/ai-health-assistant.png)
+![AI Health Assistant](./screenshots/Ai%20Health%20Assistant.png)
 
 **Doctor Finder** — interactive map of nearby diabetes specialists, with contact info and directions:
-![Doctors Finder Map](screenshots/doctors-finder-map.png)
+![Doctors Finder Map](./screenshots/Doctors%20Finder%20Map.png)
 
 **Analytics dashboard** — risk history and trends over time:
-![Analytics Dashboard](screenshots/analytics-dashboard.png)
+![Analytics Dashboard](./screenshots/User%20Analytics%20Page.png)
 
 **Wellness** — dietary advice and configurable meal/exercise reminders:
-![Wellness Reminders](screenshots/wellness-reminders.png)
+![Wellness Reminders](./screenshots/Meal%20and%20Exercise%20Reminders.png)
 
 **Exported PDF report** — full assessment history and risk summary:
-![Generated Report](screenshots/generated-report.png)
+![Generated Report](./screenshots/Generated%20report.png)
+
+**User Profile** — account information and profile management:
+![User Profile](./screenshots/User%20profile.png)
 
 ## Methodology
 
@@ -98,7 +101,7 @@ diabetes-risk-prediction/
 ### Installation
 
 ```bash
-git clone https://github.com/<your-username>/diabetes-risk-prediction.git
+git clone https://github.com/areebakhalid3/diabetes-risk-prediction.git
 cd diabetes-risk-prediction
 
 python -m venv venv
