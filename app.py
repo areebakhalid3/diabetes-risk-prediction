@@ -26,6 +26,11 @@ app.config['SECRET_KEY'] = config.SECRET_KEY
 
 database.init_db()
 prediction.load_model_and_preprocessor()
+# Start reminder scheduler when enabled.
+# Works with both local Flask and Gunicorn deployment.
+if os.environ.get("ENABLE_REMINDER_SERVICE", "false").lower() == "true":
+    if not config.DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        reminders.start_reminder_service()
 
 #AUTH DECORATOR
 def token_required(f):
@@ -273,62 +278,120 @@ def dietary_advice(current_user_id):
 #STATS / HISTORY / EXPORT
 @app.route('/api/public-statistics')
 def public_statistics():
-    """Public statistics for the landing page — loaded from the CSV dataset."""
+    """Public statistics from demo and live platform assessments."""
     try:
-        df = pd.read_csv(config.DATASET_CSV_PATH)
-        total = len(df)
-        diabetic_count = df['diabetes'].sum() if 'diabetes' in df.columns else 0
-        high_risk_percentage = round((diabetic_count / total * 100) if total > 0 else 0)
+        conn = database.get_connection()
+        cursor = conn.cursor()
 
-        smoking_stats = {}
-        if 'smoking_history' in df.columns:
-            smoking_stats = {k: int(v) for k, v in df['smoking_history'].value_counts().to_dict().items()}
+        cursor.execute("SELECT COUNT(*) FROM predictions")
+        total = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE is_demo = 1"
+        )
+        demo_count = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE is_demo = 0"
+        )
+        live_count = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE prediction = 'Diabetic'"
+        )
+        diabetic_count = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE probability > 0.7"
+        )
+        high_risk_count = cursor.fetchone()[0]
+
+        cursor.execute("""
+            SELECT
+                AVG(age),
+                AVG(bmi),
+                AVG(blood_glucose_level)
+            FROM predictions
+        """)
+
+        averages = cursor.fetchone()
+
+        avg_age = averages[0] or 0
+        avg_bmi = averages[1] or 0
+        avg_glucose = averages[2] or 0
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE gender = 'Female'"
+        )
+        female_count = cursor.fetchone()[0]
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM predictions WHERE gender = 'Male'"
+        )
+        male_count = cursor.fetchone()[0]
+
+        cursor.execute("""
+            SELECT smoking_history, COUNT(*)
+            FROM predictions
+            WHERE smoking_history IS NOT NULL
+            GROUP BY smoking_history
+        """)
+
+        smoking_stats = {
+            row[0]: row[1]
+            for row in cursor.fetchall()
+        }
+
+        conn.close()
+
+        high_risk_percentage = round(
+            (high_risk_count / total * 100)
+            if total > 0 else 0
+        )
+
+        if demo_count > 0 and live_count > 0:
+            insight = (
+                f"Based on {demo_count} demo assessments and "
+                f"{live_count} live assessment"
+                f"{'s' if live_count != 1 else ''} completed through the platform."
+            )
+        elif demo_count > 0:
+            insight = (
+                f"Based on {demo_count} demo assessments. "
+                "Live assessment statistics will appear as the platform is used."
+            )
+        elif live_count > 0:
+            insight = (
+                f"Based on {live_count} live assessment"
+                f"{'s' if live_count != 1 else ''} completed through the platform."
+            )
+        else:
+            insight = (
+                "Complete an assessment to begin building platform statistics."
+            )
 
         return jsonify({
             'success': True,
             'total_assessments': total,
-            'diabetic_count': int(diabetic_count),
+            'demo_assessments': demo_count,
+            'live_assessments': live_count,
+            'diabetic_count': diabetic_count,
             'high_risk_percentage': high_risk_percentage,
-            'avg_age': round(df['age'].mean(), 1) if 'age' in df.columns else 0,
-            'avg_bmi': round(df['bmi'].mean(), 1) if 'bmi' in df.columns else 0,
-            'avg_glucose': round(df['blood_glucose_level'].mean(), 1) if 'blood_glucose_level' in df.columns else 0,
-            'female_count': int(len(df[df['gender'] == 'Female'])) if 'gender' in df.columns else 0,
-            'male_count': int(len(df[df['gender'] == 'Male'])) if 'gender' in df.columns else 0,
+            'avg_age': round(avg_age, 1),
+            'avg_bmi': round(avg_bmi, 1),
+            'avg_glucose': round(avg_glucose, 1),
+            'female_count': female_count,
+            'male_count': male_count,
             'smoking_stats': smoking_stats,
-            'insight': (
-                f'Based on global diabetes dataset analysis: out of {total:,} individuals, '
-                f'{diabetic_count:,} ({high_risk_percentage}%) have diabetes. Regular screening '
-                'and healthy lifestyle choices can help prevent type 2 diabetes.'
-            )
+            'insight': insight
         })
+
     except Exception as e:
-        print(f"Error loading dataset: {e}")
-        try:
-            conn = database.get_connection()
-            cursor = conn.cursor()
-            cursor.execute("SELECT COUNT(*) FROM predictions")
-            total = cursor.fetchone()[0]
-            cursor.execute("SELECT COUNT(*) FROM predictions WHERE probability > 0.7")
-            high_risk = cursor.fetchone()[0]
-            cursor.execute("SELECT AVG(age) FROM predictions")
-            avg_age = cursor.fetchone()[0] or 0
-            cursor.execute("SELECT AVG(bmi) FROM predictions")
-            avg_bmi = cursor.fetchone()[0] or 0
-            conn.close()
-
-            high_risk_percentage = round((high_risk / total * 100) if total > 0 else 0)
-            return jsonify({
-                'success': True,
-                'total_assessments': total,
-                'high_risk_percentage': high_risk_percentage,
-                'avg_age': round(avg_age),
-                'avg_bmi': round(avg_bmi, 1),
-                'insight': 'Regular screening and healthy lifestyle choices can prevent up to 70% of type 2 diabetes cases.'
-            })
-        except Exception as fallback_error:
-            return jsonify({'success': False, 'error': str(fallback_error)}), 500
-
-
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+    
 @app.route('/api/statistics', methods=['GET'])
 @token_required
 def get_statistics(current_user_id):
@@ -593,10 +656,6 @@ def test_reminder(current_user_id):
 
 #ENTRY POINT
 if __name__ == '__main__':
-  
-    if not config.DEBUG or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
-        reminders.start_reminder_service()
-
     print("\n" + "=" * 50)
     print("DIABETES PREDICTION API SERVER")
     print("=" * 50)
